@@ -2,7 +2,13 @@
   "permissions": {
     "allow": [
       "Bash(bash -n /c/Users/ModrichLS/Dev/md2pdf/md2pdf.sh)",
-      "Bash(pwsh -NonInteractive -Command '& { $null = [System.Management.Automation.Language.Parser]::ParseFile\\('\\\\''/c/Users/ModrichLS/Dev/md2pdf/md2pdf.ps1'\\\\'', [ref]$null, [ref]$null\\); Write-Host '\\\\''PowerShell syntax OK'\\\\'' }')"
+      "Bash(pwsh -NonInteractive -Command '& { $null = [System.Management.Automation.Language.Parser]::ParseFile\\('\\\\''/c/Users/ModrichLS/Dev/md2pdf/md2pdf.ps1'\\\\'', [ref]$null, [ref]$null\\); Write-Host '\\\\''PowerShell syntax OK'\\\\'' }')",
+      "Bash(ls -la \"C:\\\\Users\\\\lr\\\\AppData\\\\Roaming\\\\Claude\\\\local-agent-mode-sessions\\\\skills-plugin\\\\b61d23fe-148b-4957-97ab-e5473e3c14d7\\\\ac79a156-5e45-47a8-ad48-3fa83d2c744f\\\\skills\\\\docx\\\\\" 2>&1 | head -20)",
+      "PowerShell(Get-ChildItem \"C:\\\\Users\\\\lr\\\\AppData\\\\Roaming\\\\Claude\\\\\" -Recurse -Depth 3 -ErrorAction SilentlyContinue | Where-Object {$_.Name -match \"docx|document\"} | Select-Object FullName)",
+      "Bash(python scripts/office/unpack.py \"G:\\\\Support\\\\Actionmöte\\\\Protokoll Actionmöte 260521.docx\" unpacked_end/)",
+      "Bash(python3 scripts/office/unpack.py \"G:\\\\Support\\\\Actionmöte\\\\Protokoll Actionmöte 260521.docx\" unpacked_end/)",
+      "PowerShell(cd \"C:\\\\Users\\\\lr\\\\AppData\\\\Roaming\\\\Claude\\\\local-agent-mode-sessions\\\\skills-plugin\\\\b61d23fe-148b-4957-97ab-e5473e3c14d7\\\\ac79a156-5e45-47a8-ad48-3fa83d2c744f\\\\skills\\\\docx\" && pwsh -Command \"python scripts/office/unpack.py 'G:\\\\Support\\\\Actionmöte\\\\Protokoll Actionmöte 260521.docx' unpacked_end/\")",
+      "PowerShell($docxPath = \"G:\\\\Support\\\\Actionmöte\\\\Protokoll Actionmöte 260521.docx\"; $outDir = \"C:\\\\Users\\\\lr\\\\AppData\\\\Roaming\\\\Claude\\\\local-agent-mode-sessions\\\\skills-plugin\\\\b61d23fe-148b-4957-97ab-e5473e3c14d7\\\\ac79a156-5e45-47a8-ad48-3fa83d2c744f\\\\skills\\\\docx\\\\unpacked_end\"; Expand-Archive -Path $docxPath -DestinationPath $outDir -Force; Write-Host \"Unpacked to: $outDir\")"
     ]
   }
 }

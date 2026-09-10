@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Markdown to PDF/DOCX Converter
-# Usage: ./md2pdf.sh <input_path> [--output-path <dir>] [--format pdf|docx]
+# Usage: ./md2pdf.sh <input_path> [--output-path <dir>] [--format pdf|docx] [--lang sv|en]
 
 set -e
 
@@ -13,9 +13,11 @@ CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
 # Default values
-OUTPUT_DIR="./output"
+OUTPUT_DIR="."
 FORMAT="pdf"
+LANG_CODE="sv"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LUA_FILTER="$SCRIPT_DIR/filters/break-long-tokens.lua"
 
 # Function to print colored output
 print_color() {
@@ -32,11 +34,11 @@ command_exists() {
 # Function to install Typst
 install_typst() {
     print_color "$CYAN" "Installing Typst..."
-    
+
     local typst_version="v0.12.0"
     local platform=""
     local install_dir="$HOME/.typst"
-    
+
     # Detect platform
     case "$(uname -s)" in
         Linux*)
@@ -61,24 +63,24 @@ install_typst() {
             return 1
             ;;
     esac
-    
+
     local download_url="https://github.com/typst/typst/releases/download/${typst_version}/typst-${platform}.tar.xz"
     local temp_file="/tmp/typst.tar.xz"
-    
+
     # Download
     print_color "$CYAN" "Downloading Typst ${typst_version}..."
     if ! curl -L -o "$temp_file" "$download_url" 2>/dev/null; then
         print_color "$RED" "Failed to download Typst"
         return 1
     fi
-    
+
     # Create install directory
     mkdir -p "$install_dir"
-    
+
     # Extract
     print_color "$CYAN" "Extracting..."
     tar -xf "$temp_file" -C "$install_dir"
-    
+
     # Add to PATH in shell config
     local shell_rc=""
     if [[ -f "$HOME/.bashrc" ]]; then
@@ -86,7 +88,7 @@ install_typst() {
     elif [[ -f "$HOME/.zshrc" ]]; then
         shell_rc="$HOME/.zshrc"
     fi
-    
+
     if [[ -n "$shell_rc" ]]; then
         if ! grep -q "typst" "$shell_rc"; then
             echo "export PATH=\"\$PATH:$install_dir/typst-${platform}\"" >> "$shell_rc"
@@ -94,10 +96,10 @@ install_typst() {
             print_color "$YELLOW" "  Please restart your terminal or run: source $shell_rc"
         fi
     fi
-    
+
     # Add to current session PATH
     export PATH="$PATH:$install_dir/typst-${platform}"
-    
+
     rm -f "$temp_file"
     return 0
 }
@@ -131,70 +133,44 @@ convert_file() {
     base_name=$(basename "$output_file" .pdf)
     typst_file="${source_dir}/._md2pdf_${base_name}.typ"
 
-    # Step 1: Convert markdown to Typst (--standalone preserves YAML front matter)
+    # Step 1: Convert markdown to Typst (--standalone preserves YAML front
+    # matter), using our own Typst template instead of Pandoc's bundled
+    # default one.
+    #
+    # This used to work by letting Pandoc apply its own default template
+    # (which defines a `conf()` helper) and then textually prepending our
+    # GitHub-style styling to the front of the generated file. That broke
+    # in two ways once checked against Typst 0.14+ and Pandoc 3.6:
+    #   - conf()'s own font/justify setup always runs, silently
+    #     overriding anything set before it -- so our fonts and
+    #     `justify: false` were never actually applied.
+    #   - With no `mainfont` metadata given, conf()'s font list defaults
+    #     to empty, and `set text(font: ())` is a hard error on current
+    #     Typst ("font fallback list must not be empty") -- so conversion
+    #     failed outright, not just for wide tables.
+    # Passing our own --template (typst/report-template.typst) avoids
+    # both: it sets fonts/justify/hyphenation once, directly, with
+    # nothing else running afterwards to reset them.
+    #
+    # -M lang sets the document language for hyphenation (see the
+    # template for why that plus --lua-filter together are what actually
+    # stop table cells from overflowing); --lua-filter rewrites long,
+    # unbreakable table-cell tokens (article numbers, lot codes, dates)
+    # so they wrap inside their column instead of overflowing it -- see
+    # filters/break-long-tokens.lua.
     local pandoc_output
-    pandoc_output=$(pandoc "$md_file" -o "$typst_file" -t typst --standalone 2>&1)
+    pandoc_output=$(pandoc "$md_file" -o "$typst_file" -t typst --standalone \
+        --template="$SCRIPT_DIR/typst/report-template.typst" \
+        -M lang="$LANG_CODE" \
+        --lua-filter="$LUA_FILTER" 2>&1)
+
     if [[ $? -ne 0 ]]; then
         print_color "$RED" "✗ Failed to convert markdown to Typst: $md_file"
         [[ -n "$pandoc_output" ]] && echo "$pandoc_output"
         return 1
     fi
 
-    # Step 2: Add GitHub styling to the Typst file
-    local typst_content=$(cat "$typst_file")
-    cat > "$typst_file" << 'TYPST_TEMPLATE'
-// GitHub-style formatting
-#set page(margin: (x: 2.5cm, y: 2.5cm))
-#set text(font: ("Segoe UI", "Arial", "Helvetica", "DejaVu Sans"), size: 11pt, fill: rgb("#24292e"))
-#set par(justify: false, leading: 0.65em)
-
-#show heading.where(level: 1): it => {
-  set text(size: 2em, weight: 600)
-  block(below: 1em, above: 1.5em)[
-    #it.body
-    #v(0.3em)
-    #line(length: 100%, stroke: 0.5pt + rgb("#eaecef"))
-  ]
-}
-
-#show heading.where(level: 2): it => {
-  set text(size: 1.5em, weight: 600)
-  block(below: 1em, above: 1.5em)[
-    #it.body
-    #v(0.3em)
-    #line(length: 100%, stroke: 0.5pt + rgb("#eaecef"))
-  ]
-}
-
-#show link: set text(fill: rgb("#0366d6"))
-
-#show raw.where(block: false): it => box(
-  fill: rgb("#f6f8fa"),
-  outset: (x: 3pt, y: 2pt),
-  radius: 3pt,
-)[#set text(font: ("Consolas", "Menlo", "DejaVu Sans Mono", "Courier New"), size: 0.85em); #it]
-
-#show raw.where(block: true): it => block(
-  fill: rgb("#f6f8fa"),
-  width: 100%,
-  inset: 1em,
-  radius: 6pt,
-)[#set text(font: ("Consolas", "Menlo", "DejaVu Sans Mono", "Courier New"), size: 0.85em); #it]
-
-#show quote: it => pad(
-  left: 1em,
-  block(
-    width: 100%,
-    stroke: (left: 0.25em + rgb("#dfe2e5")),
-    inset: (left: 1em, rest: 0.5em)
-  )[#set text(fill: rgb("#6a737d")); #it]
-)
-
-TYPST_TEMPLATE
-
-    echo "$typst_content" >> "$typst_file"
-
-    # Step 3: Compile Typst to PDF
+    # Step 2: Compile Typst to PDF
     local typst_output
     typst_output=$(typst compile "$typst_file" "$output_file" 2>&1)
     if [[ $? -eq 0 ]]; then
@@ -218,17 +194,21 @@ Usage: $0 <input_path> [options]
 
 Arguments:
     input_path          Path to a markdown file or directory containing markdown files
+                        (default: current directory)
 
 Options:
-    -o, --output-path   Directory where output files will be saved (default: ./output)
+    -o, --output-path   Directory where output files will be saved (default: current directory)
     -f, --format        Output format: pdf (default) or docx
+    -l, --lang          Document language for hyphenation, e.g. sv or en (default: sv)
     -r, --recursive     Process subdirectories recursively
     -i, --install       Install Typst before converting (PDF only)
     -h, --help          Show this help message
 
 Examples:
+    $0                                  # convert every .md file in the current directory
     $0 README.md
     $0 README.md --format docx
+    $0 README.md --lang en
     $0 ./docs --output-path ./output
     $0 ./docs --output-path ./output --format docx --recursive
     $0 -r ./docs
@@ -265,7 +245,11 @@ main() {
 
     # Parse arguments
     local recursive=0
-    local input_path=""
+    # Defaults to the current directory (non-recursive) if no input path is
+    # given -- input_path_given tracks whether the user actually passed one,
+    # since "." is itself a valid explicit value too.
+    local input_path="."
+    local input_path_given=0
 
     while [[ $# -gt 0 ]]; do
         case $1 in
@@ -281,9 +265,14 @@ main() {
                 OUTPUT_DIR=$2
                 shift 2
                 ;;
+            -l|--lang)
+                LANG_CODE=$2
+                shift 2
+                ;;
             *)
-                if [[ -z "$input_path" ]]; then
+                if [[ $input_path_given -eq 0 ]]; then
                     input_path=$1
+                    input_path_given=1
                 else
                     print_color "$RED" "ERROR: Unexpected argument '$1'. Use --output-path to set the output directory."
                     exit 1
@@ -330,21 +319,27 @@ main() {
             exit 1
         fi
 
+        if [[ ! -f "$LUA_FILTER" ]]; then
+            print_color "$RED" "ERROR: missing $LUA_FILTER"
+            print_color "$YELLOW" "  Copy the whole md2pdf folder (including filters/), not just this script."
+            exit 1
+        fi
+
+        if [[ ! -f "$SCRIPT_DIR/typst/report-template.typst" ]]; then
+            print_color "$RED" "ERROR: missing $SCRIPT_DIR/typst/report-template.typst"
+            print_color "$YELLOW" "  Copy the whole md2pdf folder (including typst/), not just this script."
+            exit 1
+        fi
+
         local typst_version
         typst_version=$(typst --version | cut -d' ' -f2)
-        print_color "$CYAN" "Using pandoc $pandoc_version with Typst $typst_version (format: pdf)"
+        print_color "$CYAN" "Using pandoc $pandoc_version with Typst $typst_version (format: pdf, lang: $LANG_CODE)"
     else
         print_color "$CYAN" "Using pandoc $pandoc_version (format: docx)"
     fi
     echo ""
 
     # Validate input path
-    if [[ -z "$input_path" ]]; then
-        print_color "$RED" "ERROR: No input path specified"
-        echo ""
-        show_usage
-    fi
-
     if [[ ! -e "$input_path" ]]; then
         print_color "$RED" "ERROR: Input path not found: $input_path"
         exit 1
