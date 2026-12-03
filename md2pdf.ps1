@@ -114,7 +114,12 @@ function Invoke-NativeCommand {
     $stdoutFile = [System.IO.Path]::GetTempFileName()
     $stderrFile = [System.IO.Path]::GetTempFileName()
     try {
-        $proc = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList `
+        # Start-Process joins ArgumentList with spaces; quote each argument and
+        # escape embedded quotes/trailing backslashes before it does so.
+        $quotedArguments = foreach ($argument in $ArgumentList) {
+            '"' + ($argument -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+        }
+        $proc = Start-Process -FilePath $FilePath -ArgumentList $quotedArguments `
             -NoNewWindow -Wait -PassThru `
             -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
         $outText = Get-Content $stdoutFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue

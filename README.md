@@ -342,6 +342,23 @@ The above works as long as `images/logo.png` exists next to the Markdown file.
 Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 ```
 
+### Typst rejects a Windows path containing spaces
+
+The PowerShell native-command helper quotes each argument before passing it
+to `Start-Process`, including escaping embedded quotes and trailing
+backslashes. This preserves source and output paths containing spaces, while
+retaining explicit stdout/stderr redirection for the PowerShell native-stream
+workaround. Use the updated `md2pdf.ps1` if Typst reports an unexpected argument
+that is actually part of a filename. The Bash script already quotes these paths.
+
+The action-meeting project uses this converter's `-InputPath`, `-OutputPath`,
+and `-Format pdf` parameters after the Markdown protocol has been edited and
+saved. Its separate email script generates the PDF into a fresh staging
+directory, validates the new output, and then creates an Outlook draft.
+Preparation does not generate a PDF, and email is never sent automatically.
+See `../../Projekt/actionmöte/README.md` in the local OneDrive layout for the
+complete meeting workflow and its `ActionMeeting.Tests.ps1 -RealPdf` smoke test.
+
 ## Project Structure
 
 ```
